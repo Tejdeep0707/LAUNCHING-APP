@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SiteCare — Website Monitoring & Monthly Client Care Reports
 
-## Getting Started
+SiteCare is a multi-tenant B2B SaaS for freelance web developers and agencies managing 5–50 client websites. It monitors HTTP/HTTPS availability and SSL certificate expiry, tracks maintenance tasks, sends deduplicated alerts via Resend, and generates branded monthly PDF reports with revocable public links.
 
-First, run the development server:
+## Tech Stack
+- **Framework:** Next.js 16 (App Router, TypeScript)
+- **Styling:** Tailwind CSS v4 + accessible UI primitives
+- **Database & Auth:** Supabase PostgreSQL, Supabase Auth, Row Level Security (RLS)
+- **Validation:** Zod
+- **Charts & PDF:** Recharts + `@react-pdf/renderer`
+- **Email:** Resend
+- **Testing:** Vitest
+
+## Plans & Pricing (Middle-Class Friendly)
+- **Free:** ₹0 / \$0 (3 websites, 15-minute checks)
+- **Starter:** ₹299/mo / \$5/mo (15 websites, 5-minute checks, branded PDFs & public links)
+- **Agency:** ₹799/mo / \$15/mo (50 websites, 1-minute checks, custom logo, team access)
+
+## Local Development Setup
+
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+2. **Configure environment variables**
+   Copy `.env.example` to `.env.local` and fill in your Supabase URL, anon key, and service-role key:
+   ```bash
+   cp .env.example .env.local
+   ```
+
+3. **Run database migrations**
+   Apply `supabase/migrations/0001_initial_schema.sql` in your Supabase SQL Editor (or via Supabase CLI `supabase db push`).
+   *(Optional local dev only)* See `supabase/seed.sql` for sample data instructions.
+
+4. **Start the development server**
+   ```bash
+   npm run dev
+   ```
+
+## Background Worker & Scheduling
+
+Checks run on the server via `src/worker/run-checks.ts` (never browser timers):
+- **Run manually via CLI:**
+  ```bash
+  npm run worker:run
+  ```
+- **Run via Cron / Scheduler:**
+  Send an authenticated `POST /api/worker/run` with header:
+  `Authorization: Bearer <WORKER_CRON_SECRET>`
+
+## Billing & Payment Provider Abstraction
+
+SiteCare uses a configurable `PAYMENT_PROVIDER` (`local_dev`, `razorpay`, `dodo`, `lemon_squeezy`, `stripe`):
+- In non-production (`NODE_ENV !== 'production'`) without live keys, a clearly labeled **Local Dev Billing Simulator** is available on `/dashboard/billing`.
+- In production (`NODE_ENV === 'production'`), the simulator is **automatically blocked**.
+- Webhook endpoint `/api/billing/webhook` verifies HMAC-SHA256 signatures and enforces idempotency.
+
+## Verification Commands
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run typecheck
+npm test
+npm run lint
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Deployment
+1. Deploy the Next.js app to Vercel (or any Node.js host).
+2. Set all required environment variables from `.env.example` (never expose `SUPABASE_SERVICE_ROLE_KEY`).
+3. Configure a 1-minute or 5-minute cron job (e.g., Vercel Cron or GitHub Actions) to call `POST /api/worker/run` with `WORKER_CRON_SECRET`.

@@ -1,0 +1,32 @@
+-- =============================================================================
+-- SiteCare Local Development Seed Data ONLY
+-- Do NOT run this in production.
+-- Replace '<YOUR_AUTH_USER_UUID>' with a user ID from Supabase Auth -> Users.
+-- =============================================================================
+
+-- Example usage in local Supabase SQL Editor:
+-- do $$
+-- declare
+--   v_user_id uuid := '<YOUR_AUTH_USER_UUID>';
+--   v_agency_id uuid := gen_random_uuid();
+--   v_client_id uuid := gen_random_uuid();
+--   v_site_id uuid := gen_random_uuid();
+-- begin
+--   insert into public.agencies (id, name, slug, timezone, notification_email)
+--   values (v_agency_id, 'PixelCraft Demo Studio', 'pixelcraft-demo', 'Asia/Kolkata', 'demo@pixelcraft.in');
+--
+--   insert into public.agency_members (agency_id, user_id, role)
+--   values (v_agency_id, v_user_id, 'owner');
+--
+--   insert into public.subscriptions (agency_id, provider, plan, status, currency)
+--   values (v_agency_id, 'local_dev', 'starter', 'active', 'INR');
+--
+--   insert into public.clients (id, agency_id, name, contact_name, contact_email)
+--   values (v_client_id, v_agency_id, 'GreenLeaf Bakery', 'Priya Nair', 'priya@greenleaf.in');
+--
+--   insert into public.websites (id, agency_id, client_id, name, url, normalized_url, status, check_interval_minutes)
+--   values (v_site_id, v_agency_id, v_client_id, 'GreenLeaf Storefront', 'https://example.com', 'https://example.com/', 'up', 5);
+--
+--   insert into public.maintenance_tasks (agency_id, website_id, title, status, completed_at, work_notes)
+--   values (v_agency_id, v_site_id, 'Updated Next.js & verified checkout flow', 'completed', now(), 'All payment forms tested.');
+-- end $$;
