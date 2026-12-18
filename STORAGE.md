@@ -4,7 +4,7 @@
 
 1. Back up both the public and internal schemas. Confirm the restore process includes internal tables. Stop any legacy jobs calling cleanup_old_monitoring_checks. Migration 0007 retires this unbounded deletion function even when compaction is disabled.
 2. Apply migrations through 0007 to staging. The migration creates an empty archive, leaves existing checks intact and replaces the report statistics query. Keep the internal schema outside exposed API schemas. The report query runs as its authenticated caller with membership policies on both tables.
-3. Deploy the app. The separate storage endpoint uses the existing worker authorization. Vercel schedules it every five minutes. If using an external scheduler instead, use authenticated POST /api/worker/storage at the same cadence and disable the duplicate cron. Disabled mode returns a successful no-op. Remove the storage cron when unused to avoid invocation costs.
+3. Deploy the app. The separate storage endpoint uses the existing worker authorization. The default schedule is daily. Frequent mode runs every five minutes (see OPERATIONS.md). If using an external scheduler instead, use authenticated POST /api/worker/storage at the same cadence and disable the duplicate cron. Disabled mode returns a successful no-op. Remove the storage cron when unused to avoid invocation costs.
 4. In staging, record representative report results and baseline sizes using supabase/operations/storage_status.sql. As the database operator enable compaction with the following statement.
 
 ```sql

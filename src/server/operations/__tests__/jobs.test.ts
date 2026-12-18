@@ -32,6 +32,7 @@ it('rejects missing configuration and invalid credentials before work', async ()
   vi.stubEnv('CRON_SECRET', '');
   expect((await scheduled(request(), 'run', execute)).status).toBe(503);
   vi.stubEnv('CRON_SECRET', 'other');
+  vi.stubEnv('HEALTH_CHECK_SECRET', 'read');
   expect((await scheduled(request(), 'run', execute)).status).toBe(401);
   expect((await GET(request())).status).toBe(401);
   expect(execute).not.toHaveBeenCalled();
@@ -48,7 +49,8 @@ it('records only successful jobs and detects missing confirmations', async () =>
   expect((await run(true)).status).toBe(200);
 });
 it('does not expose provider diagnostics', async () => {
-  vi.stubEnv('CRON_SECRET', 'fixture');
+  vi.stubEnv('HEALTH_CHECK_SECRET', 'fixture');
+  vi.stubEnv('CRON_SECRET', 'other');
   query.mockRejectedValueOnce(new Error('private data'));
   const result = await GET(request());
   expect(result.status).toBe(503);
@@ -71,7 +73,8 @@ it('detects missing, invalid and stale heartbeats', () => {
   ).toEqual(['run', 'reports']);
 });
 it('reports readiness only with all schedules current', async () => {
-  vi.stubEnv('CRON_SECRET', 'fixture');
+  vi.stubEnv('HEALTH_CHECK_SECRET', 'fixture');
+  vi.stubEnv('CRON_SECRET', 'other');
   query
     .mockResolvedValueOnce({ data: [] })
     .mockResolvedValueOnce({
@@ -84,4 +87,19 @@ it('reports readiness only with all schedules current', async () => {
   const ready = await GET(request());
   expect(ready.status).toBe(200);
   expect(ready.headers.get('Cache-Control')).toContain('no-store');
+});
+it('isolates readiness from worker execution and rejects reused secrets', async () => {
+  const execute = vi.fn();
+  vi.stubEnv('CRON_SECRET', 'fixture');
+  vi.stubEnv('HEALTH_CHECK_SECRET', '');
+  expect((await GET(request())).status).toBe(503);
+  vi.stubEnv('HEALTH_CHECK_SECRET', 'read');
+  expect((await GET(request())).status).toBe(401);
+  vi.stubEnv('HEALTH_CHECK_SECRET', 'fixture');
+  expect((await GET(request())).status).toBe(503);
+  expect((await scheduled(request(), 'run', execute)).status).toBe(503);
+  vi.stubEnv('CRON_SECRET', 'worker');
+  expect((await scheduled(request(), 'run', execute)).status).toBe(401);
+  expect(execute).not.toHaveBeenCalled();
+  expect(query).not.toHaveBeenCalled();
 });

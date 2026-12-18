@@ -10,10 +10,14 @@ export function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-export function denyUnauthorized(request: Request) {
-  const keys = [getServerEnv().workerCronSecret, process.env.CRON_SECRET].filter(
+export function denyUnauthorized(request: Request, scope: 'worker' | 'health') {
+  const workerKeys = [getServerEnv().workerCronSecret, process.env.CRON_SECRET].filter(
     (s): s is string => !!s?.trim(),
   );
+  const health = process.env.HEALTH_CHECK_SECRET?.trim();
+  // Reject accidental reuse in both directions.
+  if (health && workerKeys.some((key) => key.trim() === health)) return json({ ok: false }, 503);
+  const keys = scope === 'worker' ? workerKeys : health ? [health] : [];
   if (!keys.length) return json({ ok: false }, 503);
   const supplied = digest(request.headers.get('authorization') ?? '');
   if (!keys.some((key) => timingSafeEqual(supplied, digest('Bearer ' + key))))
@@ -25,7 +29,7 @@ export async function scheduled(
   job: Job,
   execute: () => Promise<{ ok: boolean }>,
 ) {
-  const denied = denyUnauthorized(request);
+  const denied = denyUnauthorized(request, 'worker');
   if (denied) return denied;
   const start = Date.now();
   let outcome = 'execution_error';

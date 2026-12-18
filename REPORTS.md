@@ -4,7 +4,7 @@
 
 Back up your database. Apply migrations through 0008 before enabling the new worker. Use Node 24, npm ci and the existing release checks. Sharp 0.35.6, already present through Next, is now a direct dependency for image normalization. Install its native binary for the target platform.
 
-No schedules are created during migration. Vercel runs the protected /api/worker/reports endpoint every five minutes. External scheduler deployments can use the same authorization as the monitoring worker and should disable the matching Vercel entry. Configure Resend using a verified sender. Test on a separate staging database with a controlled inbox before enabling real client schedules.
+No schedules are created during migration. The default schedule is daily. For live reports schedule /api/worker/reports every five minutes as described in OPERATIONS.md. External scheduler deployments can use the same authorization as the monitoring worker and should disable the matching Vercel entry. Configure Resend using a verified sender. Test on a separate staging database with a controlled inbox before enabling real client schedules.
 
 ## Using reports
 

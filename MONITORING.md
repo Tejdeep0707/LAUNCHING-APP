@@ -4,7 +4,7 @@ Use staging first. Stop previous schedulers, let in-flight workers finish, back 
 
 Deploy the worker and app together. Choose one scheduler.
 
-- The included Vercel configuration runs every minute. It requires a hosting plan permitting that frequency and 60-second functions. Configure Vercel's cron bearer secret and confirm authorized invocations in deployment logs.
+- The default schedule is daily. For live monitoring select external or frequent in OPERATIONS.md. It requires a hosting plan permitting that frequency and 60-second functions. Configure Vercel's cron bearer secret and confirm authorized invocations in deployment logs.
 - Alternatively remove the crons entry before deploying and run npm run worker:run once each minute on a trusted Node 24 worker with server configuration supplied at runtime. An external scheduler can also send authenticated POST requests to /api/worker/run. Never put credentials in URLs.
 
 ## Operating limits

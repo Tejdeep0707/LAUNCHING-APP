@@ -4,7 +4,7 @@ import { getServerEnv, isSupabaseConfigured } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
-  const denied = denyUnauthorized(request);
+  const denied = denyUnauthorized(request, 'health');
   if (denied) return denied;
   try {
     const env = getServerEnv();
