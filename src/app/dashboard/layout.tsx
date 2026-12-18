@@ -2,11 +2,9 @@ import { getPlanDefinition } from '@/lib/plans';
 import { requireTenantContext } from '@/server/tenant';
 import { DashboardShell } from '@/components/layout/dashboard-shell';
 
-export default async function DashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const dynamic = 'force-dynamic';
+
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const tenant = await requireTenantContext();
   const plan = getPlanDefinition(tenant.planId);
 

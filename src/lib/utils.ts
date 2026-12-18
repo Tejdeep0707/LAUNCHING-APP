@@ -45,3 +45,7 @@ export function slugify(input: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48) || 'agency';
 }
+
+export function formatUptime(value: number | null | undefined, count: number) {
+  return count && value != null ? `${value}%` : 'No data';
+}

@@ -1,184 +1,189 @@
 import React from 'react';
-import { Document, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
-import type { ReportSummary } from '@/server/reports/calculator';
-import { formatDuration } from '@/lib/utils';
+import { Document, Page, Text, View, Image as PdfImage, StyleSheet } from '@react-pdf/renderer';
+import { formatDuration, formatUptime } from '@/lib/utils';
+import { embeddedLogo } from './logo';
+import type { ReportSummary } from './calculator';
 
+const navy = '#181e3c',
+  violet = '#5145db',
+  muted = '#53627a';
 const styles = StyleSheet.create({
   page: {
-    padding: 36,
-    fontSize: 10,
+    paddingHorizontal: 38,
+    paddingTop: 40,
+    paddingBottom: 65,
+    color: navy,
     fontFamily: 'Helvetica',
-    color: '#0f172a',
-    backgroundColor: '#ffffff',
+    fontSize: 10,
+    lineHeight: 1.4,
   },
-  header: {
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    paddingBottom: 14,
-    marginBottom: 18,
-  },
-  agency: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#4338ca',
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginTop: 6,
-  },
-  subtitle: {
-    fontSize: 9,
-    color: '#64748b',
-    marginTop: 3,
-  },
-  kpiRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 18,
-  },
-  kpiBox: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 6,
-    padding: 10,
-    backgroundColor: '#f8fafc',
-  },
-  kpiLabel: {
-    fontSize: 8,
-    color: '#64748b',
-    textTransform: 'uppercase',
-  },
-  kpiValue: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    marginTop: 4,
-  },
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    marginTop: 12,
-    marginBottom: 6,
-    color: '#1e293b',
-  },
-  row: {
+  top: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-    paddingVertical: 5,
+    alignItems: 'center',
+    marginBottom: 18,
   },
-  muted: {
-    color: '#64748b',
-    fontSize: 9,
+  brand: { fontSize: 14, fontFamily: 'Helvetica-Bold', maxWidth: 290 },
+  label: { fontSize: 8, letterSpacing: 1.1, color: violet, fontFamily: 'Helvetica-Bold' },
+  hero: { backgroundColor: navy, color: 'white', borderRadius: 10, padding: 19 },
+  title: { fontSize: 22, lineHeight: 1.25, fontFamily: 'Helvetica-Bold', marginBottom: 6 },
+  metrics: {
+    flexDirection: 'row',
+    borderRadius: 8,
+    backgroundColor: '#f1f3ff',
+    padding: 14,
+    marginTop: 12,
   },
+  value: { fontFamily: 'Helvetica-Bold', fontSize: 16, marginTop: 3 },
+  section: { marginTop: 21, marginBottom: 5, fontFamily: 'Helvetica-Bold', fontSize: 13 },
+  line: {
+    borderBottomWidth: 0.6,
+    borderBottomColor: '#dce1ee',
+    paddingVertical: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  caption: { fontSize: 9, color: muted, marginTop: 2 },
   footer: {
-    marginTop: 24,
-    paddingTop: 10,
+    position: 'absolute',
+    top: 793,
+    left: 38,
+    right: 38,
+    paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
+    borderTopColor: '#dedff0',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    color: muted,
     fontSize: 8,
-    color: '#94a3b8',
   },
 });
-
+function Row({ name, detail, tag }: { name: string; detail: string; tag: string }) {
+  return (
+    <View style={styles.line} wrap={name.length + detail.length > 500}>
+      <View style={{ width: '69%' }}>
+        <Text style={{ fontFamily: 'Helvetica-Bold' }}>{name}</Text>
+        <Text style={styles.caption}>{detail}</Text>
+      </View>
+      <Text style={{ width: '29%', textAlign: 'right', fontSize: 9, color: violet }}>{tag}</Text>
+    </View>
+  );
+}
 export function SiteCareReportPdf({
   title,
-  summary,
+  summary: s,
 }: {
   title: string;
   summary: ReportSummary;
 }) {
+  const logo = embeddedLogo(s.agencyLogoUrl);
+  const metrics = [
+    ['Uptime', formatUptime(s.uptimePercentage, s.totalChecks)],
+    ['Downtime', formatDuration(s.totalDowntimeSeconds)],
+    ['Avg. response', s.avgResponseTimeMs == null ? 'No data' : s.avgResponseTimeMs + ' ms'],
+    ['Tasks completed', String(s.completedTasks.length)],
+  ];
   return (
-    <Document>
+    <Document
+      title={title}
+      author={s.agencyName}
+      creationDate={new Date(s.periodEnd)}
+      modificationDate={new Date(s.periodEnd)}
+    >
       <Page size="A4" style={styles.page}>
-        <View style={styles.header}>
-          <Text style={styles.agency}>{summary.agencyName}</Text>
+        <View style={styles.top}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {logo && (
+              <PdfImage
+                src={logo}
+                style={{ width: 77, height: 31, objectFit: 'contain', marginRight: 10 }}
+              />
+            )}
+            <Text style={styles.brand}>{s.agencyName}</Text>
+          </View>
+          <Text style={styles.label}>WEBSITE CARE / {s.periodStart.slice(0, 7)}</Text>
+        </View>
+        <View style={styles.hero}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>
-            {summary.clientName ? `Client: ${summary.clientName} · ` : ''}
-            Period: {summary.periodStart.slice(0, 10)} to {summary.periodEnd.slice(0, 10)}
+          <Text style={{ color: '#d9ddff' }}>
+            {s.clientName ? 'Prepared for ' + s.clientName + '   /   ' : ''}
+            {s.periodStart.slice(0, 10)} to {s.periodEnd.slice(0, 10)} UTC
           </Text>
         </View>
-
-        <View style={styles.kpiRow}>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Uptime</Text>
-            <Text style={styles.kpiValue}>{summary.uptimePercentage}%</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Total Downtime</Text>
-            <Text style={styles.kpiValue}>{formatDuration(summary.totalDowntimeSeconds)}</Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Avg Response</Text>
-            <Text style={styles.kpiValue}>
-              {summary.avgResponseTimeMs !== null ? `${summary.avgResponseTimeMs} ms` : '—'}
-            </Text>
-          </View>
-          <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Tasks Completed</Text>
-            <Text style={styles.kpiValue}>{summary.completedTasks.length}</Text>
-          </View>
+        <View style={styles.metrics}>
+          {metrics.map(([label, value]) => (
+            <View key={label} style={{ width: '25%' }}>
+              <Text style={{ color: muted, fontSize: 9 }}>{label}</Text>
+              <Text style={styles.value}>{value}</Text>
+            </View>
+          ))}
         </View>
-
-        <Text style={styles.sectionTitle}>Monitored Websites ({summary.websites.length})</Text>
-        {summary.websites.map((site, idx) => (
-          <View key={idx} style={styles.row}>
-            <View>
-              <Text>{site.name}</Text>
-              <Text style={styles.muted}>{site.url}</Text>
-            </View>
-            <Text style={styles.muted}>
-              {site.status.toUpperCase()}
-              {site.sslDaysRemaining !== null ? ` · SSL ${site.sslDaysRemaining}d` : ''}
-            </Text>
-          </View>
+        <Text style={{ ...styles.caption, marginTop: 9 }}>
+          {s.totalChecks.toLocaleString('en-US')} recorded checks / 95th percentile response time{' '}
+          {s.p95ResponseTimeMs == null ? 'No data' : s.p95ResponseTimeMs + ' ms'}
+        </Text>
+        <Text style={styles.section} minPresenceAhead={48}>
+          Website health at report creation
+        </Text>
+        {s.websites.map((site, i) => (
+          <Row
+            key={i}
+            name={site.name}
+            detail={site.url}
+            tag={
+              site.status.toUpperCase() +
+              '    /    ' +
+              (site.sslDaysRemaining == null
+                ? 'SSL unknown'
+                : site.sslDaysRemaining < 0
+                  ? 'SSL expired'
+                  : 'SSL ' + site.sslDaysRemaining + ' days left')
+            }
+          />
         ))}
-
-        <Text style={styles.sectionTitle}>
-          Completed Maintenance Work ({summary.completedTasks.length})
+        <Text style={styles.section} minPresenceAhead={48}>
+          Maintenance completed
         </Text>
-        {summary.completedTasks.length === 0 ? (
-          <Text style={styles.muted}>No maintenance tasks recorded for this period.</Text>
-        ) : (
-          summary.completedTasks.map((task, idx) => (
-            <View key={idx} style={styles.row}>
-              <View>
-                <Text>{task.title}</Text>
-                <Text style={styles.muted}>
-                  {task.websiteName}
-                  {task.workNotes ? ` — ${task.workNotes}` : ''}
-                </Text>
-              </View>
-              <Text style={styles.muted}>
-                {task.completedAt ? task.completedAt.slice(0, 10) : ''}
-              </Text>
-            </View>
-          ))
+        {!s.completedTasks.length && (
+          <Text style={styles.caption}>No tasks recorded as completed.</Text>
         )}
-
-        <Text style={styles.sectionTitle}>Incidents ({summary.incidents.length})</Text>
-        {summary.incidents.length === 0 ? (
-          <Text style={styles.muted}>Zero downtime incidents recorded during this period.</Text>
-        ) : (
-          summary.incidents.map((inc, idx) => (
-            <View key={idx} style={styles.row}>
-              <View>
-                <Text>{inc.websiteName}</Text>
-                <Text style={styles.muted}>{inc.cause ?? 'Connection failure'}</Text>
-              </View>
-              <Text style={styles.muted}>
-                {inc.startedAt.slice(0, 10)} · {formatDuration(inc.durationSeconds)}
-              </Text>
-            </View>
-          ))
-        )}
-
-        <Text style={styles.footer}>
-          Generated by SiteCare · {summary.totalChecks} automated checks analyzed
+        {s.completedTasks.map((task, i) => (
+          <Row
+            key={i}
+            name={task.title}
+            detail={task.websiteName + (task.workNotes ? '  ·  ' + task.workNotes : '')}
+            tag={task.completedAt?.slice(0, 10) ?? ''}
+          />
+        ))}
+        <Text style={styles.section} minPresenceAhead={48}>
+          Incidents and recovery
         </Text>
+        {!s.incidents.length && (
+          <Text style={styles.caption}>No incidents recorded during this period.</Text>
+        )}
+        {s.incidents.map((incident, i) => (
+          <Row
+            key={i}
+            name={incident.websiteName}
+            detail={incident.cause ?? 'Connection failure'}
+            tag={
+              incident.startedAt.slice(0, 10) +
+              '   /   ' +
+              formatDuration(incident.durationSeconds) +
+              (incident.resolvedAt ? '' : '   /   Open')
+            }
+          />
+        ))}
+        <Text style={{ ...styles.caption, marginTop: 14 }}>
+          Uptime measures successful checks. Downtime combines confirmed incident durations across
+          sites within this period.
+        </Text>
+        <View fixed style={styles.footer}>
+          <Text>MONTHLY CARE REPORT / {s.periodStart.slice(0, 7)}</Text>
+          <Text
+            render={({ pageNumber, totalPages }) => 'Page ' + pageNumber + ' of ' + totalPages}
+          />
+        </View>
       </Page>
     </Document>
   );

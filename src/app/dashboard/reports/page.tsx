@@ -1,3 +1,6 @@
+import { SchedulePanel } from '@/features/reports/schedule-panel';
+import { formatUptime } from '@/lib/utils';
+import { getPlanDefinition } from '@/lib/plans';
 import Link from 'next/link';
 import { Download, ExternalLink, FileText, Lock, Unlock } from 'lucide-react';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -17,7 +20,10 @@ interface ReportRow {
   period_end: string;
   public_token: string;
   is_public_revoked: boolean;
-  summary_json: ReportSummary;
+  uptime: number | null;
+  checks: number;
+  tasks: ReportSummary['completedTasks'];
+  incidents: ReportSummary['incidents'];
   created_at: string;
 }
 
@@ -28,7 +34,9 @@ export default async function ReportsPage() {
   const [{ data: reports }, { data: clients }] = await Promise.all([
     supabase
       .from('reports')
-      .select('*')
+      .select(
+        'id,title,period_start,period_end,public_token,is_public_revoked,created_at,uptime:summary_json->uptimePercentage,checks:summary_json->totalChecks,tasks:summary_json->completedTasks,incidents:summary_json->incidents',
+      )
       .eq('agency_id', tenant.agency.id)
       .order('created_at', { ascending: false }),
     supabase
@@ -38,7 +46,26 @@ export default async function ReportsPage() {
       .order('name', { ascending: true }),
   ]);
 
-  const reportList = (reports ?? []) as ReportRow[];
+  const delivery =
+    tenant.role === 'owner'
+      ? await Promise.all([
+          supabase
+            .from('clients')
+            .select('id,name,contact_email')
+            .eq('agency_id', tenant.agency.id)
+            .order('name'),
+          supabase
+            .from('websites')
+            .select('id,name,client_id')
+            .eq('agency_id', tenant.agency.id)
+            .order('id'),
+          supabase
+            .from('report_schedules')
+            .select('client_id,recipient,due_at,state,sent_at')
+            .eq('agency_id', tenant.agency.id),
+        ])
+      : null;
+  const reportList = (reports ?? []) as unknown as ReportRow[];
   const clientList = (clients ?? []) as Pick<Client, 'id' | 'name'>[];
   const defaultMonth = new Date().toISOString().slice(0, 7);
 
@@ -51,6 +78,17 @@ export default async function ReportsPage() {
         </p>
       </div>
 
+      {delivery &&
+        (delivery.some((r) => r.error) ? (
+          <p role="alert">Delivery schedules could not be loaded.</p>
+        ) : (
+          <SchedulePanel
+            clients={delivery[0].data ?? []}
+            sites={delivery[1].data ?? []}
+            schedules={delivery[2].data ?? []}
+            eligible={getPlanDefinition(tenant.planId).brandedPdfReports}
+          />
+        ))}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-1">
           <GenerateReportForm clients={clientList} defaultMonth={defaultMonth} />
@@ -73,7 +111,7 @@ export default async function ReportsPage() {
                 const toggleAction = toggleReportPublicLinkAction.bind(
                   null,
                   rep.id,
-                  !rep.is_public_revoked
+                  !rep.is_public_revoked,
                 );
                 return (
                   <Card key={rep.id}>
@@ -86,13 +124,20 @@ export default async function ReportsPage() {
                           </Badge>
                         </div>
                         <p className="text-xs text-slate-500">
-                          Uptime: {rep.summary_json?.uptimePercentage ?? 100}% · Tasks:{' '}
-                          {rep.summary_json?.completedTasks?.length ?? 0} · Incidents:{' '}
-                          {rep.summary_json?.incidents?.length ?? 0}
+                          Uptime: {formatUptime(rep.uptime, rep.checks ?? 0)} · Tasks:{' '}
+                          {rep.tasks?.length ?? 0} · Incidents: {rep.incidents?.length ?? 0}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          className="text-sm font-semibold text-indigo-700"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={`/api/reports/${rep.id}/pdf?preview=1`}
+                        >
+                          Preview
+                        </a>
                         <a href={`/api/reports/${rep.id}/pdf`}>
                           <Button size="sm" variant="default">
                             <Download className="h-3.5 w-3.5" />
@@ -109,19 +154,22 @@ export default async function ReportsPage() {
                           </Link>
                         )}
 
-                        <form action={toggleAction}>
-                          <Button size="sm" variant="ghost" type="submit">
-                            {rep.is_public_revoked ? (
-                              <>
-                                <Unlock className="h-3.5 w-3.5" /> Enable link
-                              </>
-                            ) : (
-                              <>
-                                <Lock className="h-3.5 w-3.5" /> Revoke link
-                              </>
-                            )}
-                          </Button>
-                        </form>
+                        {(getPlanDefinition(tenant.planId).publicReportLinks ||
+                          !rep.is_public_revoked) && (
+                          <form action={toggleAction}>
+                            <Button size="sm" variant="ghost" type="submit">
+                              {rep.is_public_revoked ? (
+                                <>
+                                  <Unlock className="h-3.5 w-3.5" /> Enable link
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-3.5 w-3.5" /> Revoke link
+                                </>
+                              )}
+                            </Button>
+                          </form>
+                        )}
                       </div>
                     </CardContent>
                   </Card>

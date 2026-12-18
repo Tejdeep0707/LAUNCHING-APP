@@ -9,7 +9,15 @@ import type { Agency } from '@/types/database';
 
 const initialState: SettingsActionState = {};
 
-export function SettingsForm({ agency, isOwner }: { agency: Agency; isOwner: boolean }) {
+export function SettingsForm({
+  agency,
+  isOwner,
+  canBrand,
+}: {
+  canBrand: boolean;
+  agency: Agency;
+  isOwner: boolean;
+}) {
   const [state, formAction, isPending] = useActionState(updateAgencySettingsAction, initialState);
 
   return (
@@ -22,6 +30,7 @@ export function SettingsForm({ agency, isOwner }: { agency: Agency; isOwner: boo
       </CardHeader>
       <CardContent>
         <form action={formAction} className="space-y-4">
+          <input name="workspace" type="hidden" value={agency.id} />
           {state.error && (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
               {state.error}
@@ -36,19 +45,44 @@ export function SettingsForm({ agency, isOwner }: { agency: Agency; isOwner: boo
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="name">Agency Name</Label>
-              <Input id="name" name="name" defaultValue={agency.name} required disabled={!isOwner} />
+              <Input
+                id="name"
+                name="name"
+                defaultValue={agency.name}
+                required
+                disabled={!isOwner}
+              />
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="logoUrl">Logo URL (optional)</Label>
-              <Input
-                id="logoUrl"
-                name="logoUrl"
-                type="url"
-                defaultValue={agency.logo_url ?? ''}
-                placeholder="https://youragency.com/logo.png"
-                disabled={!isOwner}
-              />
+              <Label htmlFor="logo">Report logo</Label>
+              {agency.logo_url?.startsWith('data:image/jpeg;base64,') && (
+                <div
+                  className="h-14 bg-left bg-no-repeat bg-contain"
+                  role="img"
+                  aria-label="Current logo"
+                  style={{ backgroundImage: 'url("' + agency.logo_url + '")' }}
+                />
+              )}
+              {canBrand && (
+                <Input
+                  type="file"
+                  name="logo"
+                  id="logo"
+                  accept="image/png,image/jpeg"
+                  disabled={!isOwner}
+                />
+              )}
+              <p className="text-xs text-slate-500">
+                {canBrand
+                  ? 'PNG or JPEG up to 512 KB. Upload a file to replace any previous logo URL.'
+                  : 'Custom logos are available on Agency.'}
+              </p>
+              {agency.logo_url && isOwner && (
+                <label className="text-sm">
+                  <input type="checkbox" name="removeLogo" /> Remove saved logo
+                </label>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -101,6 +135,16 @@ export function SettingsForm({ agency, isOwner }: { agency: Agency; isOwner: boo
                 className="h-4 w-4 rounded border-slate-300 text-indigo-600"
               />
               Alert on recovery
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                name="alertOnSsl"
+                defaultChecked={agency.alert_on_ssl}
+                disabled={!isOwner}
+                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              />
+              Alert on certificate expiry
             </label>
 
             <div className="flex items-center gap-2">

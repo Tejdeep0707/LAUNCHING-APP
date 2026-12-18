@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { SiteHeader } from '@/components/marketing/site-header';
 import Link from 'next/link';
-import { CheckCircle2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { PLANS } from '@/lib/plans';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,32 +14,15 @@ export default function PricingPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <span className="text-lg font-bold tracking-tight">SiteCare</span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link href="/login">
-              <Button variant="ghost" size="sm">Sign in</Button>
-            </Link>
-            <Link href="/signup">
-              <Button size="sm">Start Free</Button>
-            </Link>
-          </div>
-        </div>
-      </header>
-
+      <SiteHeader />
       <main className="mx-auto max-w-5xl px-4 py-16 sm:px-6">
         <div className="text-center">
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
             Pricing built for solo freelancers & agencies
           </h1>
           <p className="mt-3 text-slate-600">
-            Start free with 3 websites. Upgrade with UPI, Cards, or NetBanking as your retainers grow.
+            Start free with 3 websites. Upgrade with UPI, Cards, or NetBanking as your retainers
+            grow.
           </p>
 
           <div className="mt-6 inline-flex rounded-lg border border-slate-200 bg-white p-1">

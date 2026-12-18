@@ -70,7 +70,14 @@ export function GenerateReportForm({
             </select>
           </div>
 
-          <Button type="submit" className="w-full" disabled={isPending}>
+          <label className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+            <input type="checkbox" name="includeNotes" className="mt-1 accent-indigo-600" />
+            <span>Include work notes in the PDF and shared report
+              <span className="mt-1 block text-xs text-slate-500">Leave unchecked to share task titles without internal notes. Reports start private.</span>
+            </span>
+          </label>
+
+          <Button type="submit"  className="w-full" disabled={isPending}>
             {isPending ? 'Generating...' : 'Generate report'}
           </Button>
         </form>

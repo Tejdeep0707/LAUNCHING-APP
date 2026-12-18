@@ -24,12 +24,14 @@ export async function GET(
     return NextResponse.json({ error: 'Report not found' }, { status: 404 });
   }
 
+  const inline = new URL(_request.url).searchParams.get('preview') === '1';
   const pdfBuffer = await renderToBuffer(
     SiteCareReportPdf({
       title: report.title,
       summary: report.summary_json as ReportSummary,
     })
-  );
+  ).catch(() => null);
+  if (!pdfBuffer) return NextResponse.json({error:'Unable to render this report.'},{status:500});
 
   const safeFilename = report.title.replace(/[^a-zA-Z0-9-_]+/g, '-').toLowerCase();
 
@@ -37,7 +39,9 @@ export async function GET(
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${safeFilename || 'sitecare-report'}.pdf"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${safeFilename || 'sitecare-report'}.pdf"`,
     },
   });
 }

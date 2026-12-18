@@ -4,7 +4,7 @@ import { SiteCareReportPdf } from '@/server/reports/pdf-document';
 import type { ReportSummary } from '@/server/reports/calculator';
 
 const SAMPLE_SUMMARY: ReportSummary = {
-  agencyName: 'Your Agency Name (Sample)',
+  agencyName: 'Northstar Studio',
   agencyLogoUrl: null,
   clientName: 'Sample Client Co.',
   periodStart: '2026-11-01T00:00:00.000Z',
@@ -56,7 +56,7 @@ const SAMPLE_SUMMARY: ReportSummary = {
 export async function GET() {
   const pdfBuffer = await renderToBuffer(
     SiteCareReportPdf({
-      title: 'Monthly Website Care Report — Sample',
+      title: 'Monthly website care report',
       summary: SAMPLE_SUMMARY,
     })
   );

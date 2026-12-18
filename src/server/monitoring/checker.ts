@@ -1,5 +1,7 @@
-import tls from 'node:tls';
-import { resolveAndValidateTarget, SsrfValidationError } from '@/lib/ssrf';
+import type { TLSSocket } from "node:tls";
+import http from "node:http";
+import https from "node:https";
+import { resolveAndValidateTarget } from '@/lib/ssrf';
 
 export interface SiteCheckResult {
   status: 'up' | 'down';
@@ -12,185 +14,68 @@ export interface SiteCheckResult {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 5;
-const MAX_BODY_BYTES = 65_536;
 
-async function inspectTlsCertificate(
-  hostname: string,
-  port: number,
-  resolvedIp: string
-): Promise<{ expiresAt: string | null; issuer: string | null; error?: string }> {
-  return new Promise((resolve) => {
-    const socket = tls.connect(
-      {
-        host: resolvedIp,
-        port,
-        servername: hostname,
-        rejectUnauthorized: true,
-        timeout: 5_000,
-      },
-      () => {
-        try {
-          const cert = socket.getPeerCertificate();
-          socket.end();
-          if (!cert || !cert.valid_to) {
-            resolve({ expiresAt: null, issuer: null });
-            return;
-          }
-          const validTo = new Date(cert.valid_to);
-          const issuer =
-            typeof cert.issuer?.O === 'string'
-              ? cert.issuer.O
-              : typeof cert.issuer?.CN === 'string'
-                ? cert.issuer.CN
-                : null;
-          resolve({
-            expiresAt: Number.isNaN(validTo.getTime()) ? null : validTo.toISOString(),
-            issuer,
-          });
-        } catch {
-          socket.destroy();
-          resolve({ expiresAt: null, issuer: null });
-        }
-      }
-    );
+type Target = Awaited<ReturnType<typeof resolveAndValidateTarget>>;
 
-    socket.on('error', (err) => {
-      socket.destroy();
-      resolve({ expiresAt: null, issuer: null, error: err.message });
+function probe(target: Target, signal: AbortSignal) {
+  const secure = target.url.protocol === 'https:';
+  const transport = secure ? https : http;
+  return new Promise<{
+    code: number; location?: string; expiry: string | null; issuer: string | null;
+  }>((resolve, reject) => {
+    // Keep the original Host and TLS identity but connect only to the validated address.
+    const request = transport.get(target.url, {
+      signal, agent: false, family: target.family,
+      lookup: (_host, _options, callback) => callback(null, target.resolvedIp, target.family),
+      headers: { 'User-Agent': 'SiteCareMonitor/1.0', Accept: '*/*' },
+    }, response => {
+      const cert = secure ? (response.socket as TLSSocket).getPeerCertificate() : null;
+      const expiry = Date.parse(cert?.valid_to ?? '');
+      const issuer = cert?.issuer?.O ?? cert?.issuer?.CN;
+      resolve({
+        code: response.statusCode ?? 0, location: response.headers.location,
+        expiry: Number.isFinite(expiry) ? new Date(expiry).toISOString() : null,
+        issuer: typeof issuer === 'string' ? issuer : null,
+      });
+      // Availability measures time to response headers. Never buffer a page body.
+      response.destroy();
     });
-
-    socket.on('timeout', () => {
-      socket.destroy();
-      resolve({ expiresAt: null, issuer: null, error: 'TLS handshake timeout' });
-    });
+    request.on('error', reject);
   });
 }
 
-async function drainBoundedBody(body: ReadableStream<Uint8Array> | null): Promise<void> {
-  if (!body) return;
-  const reader = body.getReader();
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value?.byteLength ?? 0;
-      if (total >= MAX_BODY_BYTES) {
-        await reader.cancel();
-        break;
-      }
-    }
-  } catch {
-    // Ignore stream cancellation errors
-  }
-}
-
-/**
- * Performs an SSRF-safe HTTP(S) availability check and TLS certificate inspection.
- * Revalidates every redirect target and resolved IP before connecting.
- */
 export async function checkWebsite(rawUrl: string): Promise<SiteCheckResult> {
-  const startedAt = Date.now();
-  let currentUrl = rawUrl;
-  let lastValidated: Awaited<ReturnType<typeof resolveAndValidateTarget>> | null = null;
-
+  const start = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const deadline = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new Error('Timeout')), { once: true });
+  });
   try {
-    for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-      const target = await resolveAndValidateTarget(currentUrl);
-      lastValidated = target;
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-      let response: Response;
-      try {
-        response = await fetch(target.url.toString(), {
-          method: 'GET',
-          redirect: 'manual',
-          signal: controller.signal,
-          headers: {
-            'User-Agent': 'SiteCareMonitor/1.0 (+https://sitecare.app)',
-            Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
-          },
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location');
-        await drainBoundedBody(response.body);
-        if (!location) {
-          break;
-        }
-        if (redirectCount === MAX_REDIRECTS) {
-          return {
-            status: 'down',
-            statusCode: response.status,
-            responseTimeMs: Date.now() - startedAt,
-            sslExpiresAt: null,
-            sslIssuer: null,
-            errorMessage: 'Too many redirects',
-          };
-        }
-        currentUrl = new URL(location, target.url).toString();
+    let url = rawUrl;
+    for (let i = 0; i <= MAX_REDIRECTS; i++) {
+      const target = await Promise.race([resolveAndValidateTarget(url), deadline]);
+      const result = await probe(target, controller.signal);
+      if ([301, 302, 303, 307, 308].includes(result.code)) {
+        if (!result.location) throw new Error('Missing location');
+        url = new URL(result.location, target.url).href;
         continue;
       }
-
-      await drainBoundedBody(response.body);
-      const responseTimeMs = Date.now() - startedAt;
-
-      let sslExpiresAt: string | null = null;
-      let sslIssuer: string | null = null;
-      if (target.url.protocol === 'https:') {
-        const port = target.url.port ? Number(target.url.port) : 443;
-        const tlsInfo = await inspectTlsCertificate(
-          target.url.hostname,
-          port,
-          target.resolvedIp
-        );
-        sslExpiresAt = tlsInfo.expiresAt;
-        sslIssuer = tlsInfo.issuer;
-      }
-
-      const isHealthyStatus = response.status >= 200 && response.status < 400;
+      const up = result.code >= 200 && result.code < 400;
       return {
-        status: isHealthyStatus ? 'up' : 'down',
-        statusCode: response.status,
-        responseTimeMs,
-        sslExpiresAt,
-        sslIssuer,
-        errorMessage: isHealthyStatus ? null : `HTTP ${response.status} ${response.statusText}`.trim(),
+        status: up ? 'up' : 'down', statusCode: result.code, responseTimeMs: Date.now() - start,
+        sslExpiresAt: result.expiry, sslIssuer: result.issuer,
+        errorMessage: up ? null : 'HTTP ' + result.code,
       };
     }
-
+    throw new Error('Redirect limit');
+  } catch {
     return {
-      status: 'down',
-      statusCode: null,
-      responseTimeMs: Date.now() - startedAt,
-      sslExpiresAt: null,
-      sslIssuer: null,
-      errorMessage: 'Redirect loop or empty redirect location',
+      status: 'down', statusCode: null, responseTimeMs: Date.now() - start,
+      sslExpiresAt: null, sslIssuer: null,
+      errorMessage: controller.signal.aborted ? 'Check timed out' : 'Network, TLS or redirect check failed',
     };
-  } catch (err) {
-    const responseTimeMs = Date.now() - startedAt;
-    const message =
-      err instanceof SsrfValidationError
-        ? err.message
-        : err instanceof Error && err.name === 'AbortError'
-          ? `Request timed out after ${REQUEST_TIMEOUT_MS}ms`
-          : err instanceof Error
-            ? err.message
-            : 'Unknown network error';
-
-    void lastValidated;
-    return {
-      status: 'down',
-      statusCode: null,
-      responseTimeMs,
-      sslExpiresAt: null,
-      sslIssuer: null,
-      errorMessage: message,
-    };
+  } finally {
+    clearTimeout(timer);
   }
 }

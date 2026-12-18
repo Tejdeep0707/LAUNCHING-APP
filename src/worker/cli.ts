@@ -2,7 +2,7 @@ import { runDueWebsiteChecks } from './run-checks';
 
 async function main() {
   const started = Date.now();
-  const summary = await runDueWebsiteChecks(50);
+  const summary = await runDueWebsiteChecks();
   console.log(
     JSON.stringify({
       event: 'worker_run_completed',
@@ -15,7 +15,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error('Worker fatal error:', err);
+main().catch(() => {
+  console.error('Worker execution failed.');
   process.exit(1);
 });

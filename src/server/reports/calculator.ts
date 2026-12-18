@@ -8,7 +8,7 @@ export interface ReportSummary {
   periodStart: string;
   periodEnd: string;
   totalChecks: number;
-  uptimePercentage: number;
+  uptimePercentage: number | null;
   totalDowntimeSeconds: number;
   avgResponseTimeMs: number | null;
   p95ResponseTimeMs: number | null;
@@ -34,6 +34,7 @@ export interface ReportSummary {
 }
 
 export interface ReportCalculationInput {
+  stats?: Pick<ReportSummary, 'totalChecks' | 'uptimePercentage' | 'avgResponseTimeMs' | 'p95ResponseTimeMs'>;
   agencyName: string;
   agencyLogoUrl: string | null;
   clientName: string | null;
@@ -80,13 +81,11 @@ export function buildReportSummary(input: ReportCalculationInput): ReportSummary
 
   const p95ResponseTimeMs =
     responseTimes.length > 0
-      ? responseTimes[Math.min(responseTimes.length - 1, Math.floor(responseTimes.length * 0.95))]
+      ? responseTimes[Math.min(responseTimes.length - 1, Math.ceil(responseTimes.length * 0.95) - 1)]
       : null;
 
-  const totalDowntimeSeconds = input.incidents.reduce(
-    (sum, inc) => sum + Math.max(0, inc.duration_seconds ?? 0),
-    0
-  );
+  const incidents = clipIncidents(input.incidents, input.periodStart, input.periodEnd);
+  const totalDowntimeSeconds = incidents.reduce((sum, inc) => sum + inc.duration_seconds, 0);
 
   return {
     agencyName: input.agencyName,
@@ -99,13 +98,14 @@ export function buildReportSummary(input: ReportCalculationInput): ReportSummary
     totalDowntimeSeconds,
     avgResponseTimeMs,
     p95ResponseTimeMs,
+    ...input.stats,
     websites: input.websites.map((w) => ({
       name: w.name,
       url: w.normalized_url,
       status: w.status,
       sslDaysRemaining: daysUntil(w.ssl_expires_at),
     })),
-    incidents: input.incidents.map((inc) => ({
+    incidents: incidents.map((inc) => ({
       websiteName: siteMap.get(inc.website_id) ?? 'Website',
       startedAt: inc.started_at,
       resolvedAt: inc.resolved_at,
@@ -119,4 +119,15 @@ export function buildReportSummary(input: ReportCalculationInput): ReportSummary
       workNotes: t.work_notes,
     })),
   };
+}
+
+export function clipIncidents(
+  rows: ReportCalculationInput['incidents'], start: string, end: string, now = Date.now()
+) {
+  const cutoff = Math.min(Date.parse(end) + 1, now);
+  return rows.map(row => {
+    const from = Math.max(Date.parse(start), Date.parse(row.started_at));
+    const to = Math.min(cutoff, row.resolved_at ? Date.parse(row.resolved_at) : now);
+    return { ...row, duration_seconds: Math.max(0, Math.floor((to - from) / 1000)) };
+  });
 }

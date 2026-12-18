@@ -1,109 +1,54 @@
-import { Resend } from 'resend';
 import { getServerEnv } from '@/lib/env';
-import { createAdminSupabaseClient } from '@/lib/supabase/admin';
-import type { AlertType } from '@/types/database';
+import type { createAdminSupabaseClient } from '@/lib/supabase/admin';
 
-export interface EnqueueAlertInput {
-  agencyId: string;
-  websiteId: string;
-  incidentId?: string | null;
-  type: AlertType;
-  recipientEmail: string;
-  dedupeKey: string;
-  subject: string;
-  html: string;
-}
+type Notification = {
+  id: string;
+  recipient_email: string;
+  message: string;
+  attempts: number;
+  type: 'downtime' | 'recovery' | 'ssl_expiry';
+};
 
-/**
- * Inserts a deduplicated alert record and attempts delivery via Resend.
- * Never marks status='sent' unless Resend returns a confirmed message ID.
- */
-export async function enqueueAndSendAlert(input: EnqueueAlertInput): Promise<{
-  delivered: boolean;
-  skippedDuplicate?: boolean;
-  error?: string;
-}> {
-  const admin = createAdminSupabaseClient();
+const titles = {
+  downtime: 'Website unreachable',
+  recovery: 'Website recovered',
+  ssl_expiry: 'Certificate expiry warning',
+};
 
-  const { data: inserted, error: insertError } = await admin
-    .from('alerts')
-    .insert({
-      agency_id: input.agencyId,
-      website_id: input.websiteId,
-      incident_id: input.incidentId ?? null,
-      type: input.type,
-      recipient_email: input.recipientEmail,
-      status: 'pending',
-      dedupe_key: input.dedupeKey,
-    })
-    .select('id')
-    .single();
-
-  if (insertError) {
-    // Unique constraint violation on dedupe_key -> already queued/sent
-    if (insertError.code === '23505') {
-      return { delivered: false, skippedDuplicate: true };
-    }
-    return { delivered: false, error: insertError.message };
-  }
-
+export async function deliverNotification(
+  admin: ReturnType<typeof createAdminSupabaseClient>, alert: Notification
+) {
   const { resendApiKey, resendFromEmail } = getServerEnv();
-  if (!resendApiKey) {
-    await admin
-      .from('alerts')
-      .update({
-        status: 'failed',
-        attempts: 1,
-        last_error: 'RESEND_API_KEY is not configured.',
-      })
-      .eq('id', inserted.id);
-    return { delivered: false, error: 'RESEND_API_KEY is not configured.' };
-  }
-
+  let messageId: string | undefined;
   try {
-    const resend = new Resend(resendApiKey);
-    const { data, error } = await resend.emails.send({
-      from: resendFromEmail,
-      to: input.recipientEmail,
-      subject: input.subject,
-      html: input.html,
+    if (!resendApiKey || !resendFromEmail) throw new Error('Mail configuration missing');
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
+      headers: {
+        Authorization: 'Bearer ' + resendApiKey,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'sitecare/' + alert.id,
+      },
+      body: JSON.stringify({
+        from: resendFromEmail, to: [alert.recipient_email],
+        subject: '[SiteCare] ' + titles[alert.type], text: alert.message,
+      }),
     });
-
-    if (error || !data?.id) {
-      const msg = error?.message || 'Resend did not return a delivery ID.';
-      await admin
-        .from('alerts')
-        .update({
-          status: 'failed',
-          attempts: 1,
-          last_error: msg,
-        })
-        .eq('id', inserted.id);
-      return { delivered: false, error: msg };
+    if (response.ok) {
+      const body = await response.json();
+      if (typeof body.id === 'string' && body.id) messageId = body.id;
     }
-
-    await admin
-      .from('alerts')
-      .update({
-        status: 'sent',
-        attempts: 1,
-        provider_message_id: data.id,
-        sent_at: new Date().toISOString(),
-        last_error: null,
-      })
-      .eq('id', inserted.id);
-
-    return { delivered: true };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unexpected Resend error';
-    await admin
-      .from('alerts')
-      .update({
-        status: 'failed',
-        attempts: 1,
-        last_error: msg,
-      })
-      .eq('id', inserted.id);
-    return { delivered: false, error: msg };
+  } catch {
+    // The claim transaction already scheduled the retry, including on process loss.
   }
+  const patch = messageId
+    ? { status: 'sent', sent_at: new Date().toISOString(), provider_message_id: messageId,
+        last_error: null, next_attempt: null }
+    : { status: 'failed', last_error: alert.attempts >= 5
+        ? `Delivery unconfirmed after ${alert.attempts} attempts.` : 'Delivery unconfirmed. Retry scheduled.' };
+  await admin.from('alerts').update(patch).eq('id', alert.id).eq('attempts', alert.attempts)
+    .select('id').single().throwOnError();
+  return Boolean(messageId);
 }

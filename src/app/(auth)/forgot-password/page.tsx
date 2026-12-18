@@ -14,20 +14,19 @@ export default function ForgotPasswordPage() {
   const [state, formAction, isPending] = useActionState(forgotPasswordAction, initialState);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center px-4 py-12">
+    <div className="auth-screen min-h-screen flex flex-col justify-center px-4 py-12">
       <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="flex items-center justify-center gap-2 text-slate-900">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">SiteCare</span>
-        </div>
+        <Link href="/" className="brand justify-center">
+          <ShieldCheck size={36} />
+          SiteCare
+        </Link>
 
         <Card>
           <CardHeader>
             <CardTitle>Reset your password</CardTitle>
             <CardDescription>
-              Enter your email and we will send you a password reset link.
+              Enter your account email. Open the reset link in this browser and choose a new
+              password within ten minutes.
             </CardDescription>
           </CardHeader>
           <CardContent>

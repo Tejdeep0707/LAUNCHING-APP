@@ -3,7 +3,15 @@
   "crons": [
     {
       "path": "/api/worker/run",
-      "schedule": "0 0 * * *"
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/worker/storage",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/worker/reports",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

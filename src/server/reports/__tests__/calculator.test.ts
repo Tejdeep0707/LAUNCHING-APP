@@ -54,3 +54,19 @@ describe('Monthly report summary calculator', () => {
     expect(JSON.stringify(summary)).not.toContain('contact_email');
   });
 });
+
+import { clipIncidents } from '@/server/reports/calculator';
+import { formatUptime } from '@/lib/utils';
+
+it('clips overlapping and open outages to the selected period', () => {
+  const row = { website_id: 'a', started_at: '2026-01-31T23:50Z', resolved_at: null, duration_seconds: null, cause: null };
+  const clipped = clipIncidents([row, { ...row, resolved_at: '2026-02-01T00:20Z' }],
+    '2026-02-01T00:00Z', '2026-02-28T23:59:59.999Z', Date.parse('2026-02-01T00:30Z'));
+  expect(clipped[0].duration_seconds).toBe(1800);
+  expect(clipped[1].duration_seconds).toBe(1200);
+});
+
+it('distinguishes zero availability from absent history, including old snapshots', () => {
+  expect(formatUptime(100, 0)).toBe('No data');
+  expect(formatUptime(0, 10)).toBe('0%');
+});

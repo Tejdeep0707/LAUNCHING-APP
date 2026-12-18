@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useActionState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { completeOnboardingAction, type ActionState } from '@/features/auth/actions';
@@ -22,6 +23,12 @@ export default function OnboardingPage() {
           <span className="text-xl font-bold tracking-tight">SiteCare</span>
         </div>
 
+        <Link
+          href="/workspaces"
+          className="block text-center text-sm font-semibold text-indigo-700"
+        >
+          Invited to a team? Review invitations
+        </Link>
         <Card>
           <CardHeader>
             <CardTitle>Set up your agency workspace</CardTitle>

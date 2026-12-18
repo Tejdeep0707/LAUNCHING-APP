@@ -1,12 +1,6 @@
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { checkWebsite } from '@/server/monitoring/checker';
-import {
-  evaluateCheckOutcome,
-  getSslDaysRemaining,
-  shouldAlertSslExpiry,
-} from '@/server/monitoring/incident-engine';
-import { enqueueAndSendAlert } from '@/server/alerts/resend-mailer';
-import type { Agency, Website } from '@/types/database';
+import { deliverNotification } from '@/server/alerts/resend-mailer';
 
 export interface WorkerRunSummary {
   checkedCount: number;
@@ -16,247 +10,85 @@ export interface WorkerRunSummary {
   errors: string[];
 }
 
-async function processWebsite(website: Website, agency: Agency): Promise<{
-  incidentOpened: boolean;
-  incidentResolved: boolean;
-  alertSent: boolean;
-}> {
-  const admin = createAdminSupabaseClient();
-  const result = await checkWebsite(website.normalized_url);
-  const nowIso = new Date().toISOString();
+type Claim = { site_id: string; claim: string; address: string };
+type Admin = ReturnType<typeof createAdminSupabaseClient>;
 
-  await admin.from('monitoring_checks').insert({
-    agency_id: website.agency_id,
-    website_id: website.id,
-    status: result.status,
-    status_code: result.statusCode,
-    response_time_ms: result.responseTimeMs,
-    ssl_expires_at: result.sslExpiresAt,
-    error_message: result.errorMessage,
-    checked_at: nowIso,
-  });
-
-  const evaluation = evaluateCheckOutcome({
-    previousStatus: website.status,
-    consecutiveFailures: website.consecutive_failures,
-    failureThreshold: website.failure_threshold,
-    checkSucceeded: result.status === 'up',
-  });
-
-  await admin
-    .from('websites')
-    .update({
-      status: evaluation.nextStatus,
-      consecutive_failures: evaluation.nextConsecutiveFailures,
-      last_checked_at: nowIso,
-      last_status_code: result.statusCode,
-      last_response_time_ms: result.responseTimeMs,
-      ssl_expires_at: result.sslExpiresAt ?? website.ssl_expires_at,
-      ssl_issuer: result.sslIssuer ?? website.ssl_issuer,
-    })
-    .eq('id', website.id);
-
-  let incidentOpened = false;
-  let incidentResolved = false;
-  let alertSent = false;
-
-  const recipientEmail = agency.notification_email;
-
-  if (evaluation.shouldOpenIncident) {
-    const { data: openIncident } = await admin
-      .from('incidents')
-      .insert({
-        agency_id: website.agency_id,
-        website_id: website.id,
-        status: 'open',
-        started_at: nowIso,
-        cause: result.errorMessage ?? 'Website check failed',
-      })
-      .select('id')
-      .maybeSingle();
-
-    if (openIncident) {
-      incidentOpened = true;
-      if (agency.alert_on_down && recipientEmail) {
-        const res = await enqueueAndSendAlert({
-          agencyId: agency.id,
-          websiteId: website.id,
-          incidentId: openIncident.id,
-          type: 'downtime',
-          recipientEmail,
-          dedupeKey: `downtime:${openIncident.id}`,
-          subject: `[DOWN] ${website.name} is unreachable`,
-          html: `<p><strong>${website.name}</strong> (${website.normalized_url}) failed ${website.failure_threshold} consecutive checks.</p><p>Cause: ${result.errorMessage ?? 'Unknown error'}</p>`,
-        });
-        if (res.delivered) alertSent = true;
-      }
+async function drainMail(admin: Admin, summary: WorkerRunSummary, deadline: number) {
+  for (let batch = 0; batch < 10 && Date.now() < deadline; batch++) {
+    const { data, error } = await admin.rpc('claim_notifications', { batch_size: 5 });
+    if (error || !data) {
+      summary.errors.push('Notification queue unavailable');
+      break;
     }
-  }
-
-  if (evaluation.shouldResolveIncident) {
-    const { data: openIncident } = await admin
-      .from('incidents')
-      .select('id, started_at')
-      .eq('website_id', website.id)
-      .eq('status', 'open')
-      .maybeSingle();
-
-    if (openIncident) {
-      const durationSeconds = Math.max(
-        0,
-        Math.floor((Date.now() - new Date(openIncident.started_at).getTime()) / 1000)
-      );
-      await admin
-        .from('incidents')
-        .update({
-          status: 'resolved',
-          resolved_at: nowIso,
-          duration_seconds: durationSeconds,
-        })
-        .eq('id', openIncident.id);
-
-      incidentResolved = true;
-
-      if (agency.alert_on_recovery && recipientEmail) {
-        const res = await enqueueAndSendAlert({
-          agencyId: agency.id,
-          websiteId: website.id,
-          incidentId: openIncident.id,
-          type: 'recovery',
-          recipientEmail,
-          dedupeKey: `recovery:${openIncident.id}`,
-          subject: `[RECOVERED] ${website.name} is back online`,
-          html: `<p><strong>${website.name}</strong> (${website.normalized_url}) is back online.</p><p>Total downtime: ${durationSeconds} seconds.</p>`,
-        });
-        if (res.delivered) alertSent = true;
-      }
+    const deliveries = await Promise.allSettled(
+      data.map((row: Parameters<typeof deliverNotification>[1]) => deliverNotification(admin, row))
+    );
+    for (const item of deliveries) {
+      if (item.status === 'fulfilled' && item.value) summary.alertsSent++;
+      else summary.errors.push('Notification delivery unconfirmed');
     }
+    if (data.length < 5) break;
   }
-
-  const sslExpiresAt = result.sslExpiresAt ?? website.ssl_expires_at;
-  if (
-    recipientEmail &&
-    shouldAlertSslExpiry(sslExpiresAt, agency.alert_on_ssl_days)
-  ) {
-    const daysLeft = getSslDaysRemaining(sslExpiresAt);
-    const expiryDateKey = sslExpiresAt ? sslExpiresAt.slice(0, 10) : 'unknown';
-    const res = await enqueueAndSendAlert({
-      agencyId: agency.id,
-      websiteId: website.id,
-      type: 'ssl_expiry',
-      recipientEmail,
-      dedupeKey: `ssl:${website.id}:${expiryDateKey}`,
-      subject: `[SSL WARNING] ${website.name} certificate expires in ${daysLeft} days`,
-      html: `<p>The SSL certificate for <strong>${website.name}</strong> (${website.normalized_url}) expires in <strong>${daysLeft}</strong> days (${expiryDateKey}).</p>`,
-    });
-    if (res.delivered) alertSent = true;
-  }
-
-  return { incidentOpened, incidentResolved, alertSent };
 }
 
-export async function runSingleWebsiteCheck(websiteId: string): Promise<WorkerRunSummary> {
+async function run(limit: number, target?: string): Promise<WorkerRunSummary> {
   const admin = createAdminSupabaseClient();
-  const { data: website, error } = await admin
-    .from('websites')
-    .select('*')
-    .eq('id', websiteId)
-    .single();
-
-  if (error || !website) {
-    return {
-      checkedCount: 0,
-      incidentsOpened: 0,
-      incidentsResolved: 0,
-      alertsSent: 0,
-      errors: [error?.message || 'Website not found'],
-    };
-  }
-
-  const { data: agency } = await admin
-    .from('agencies')
-    .select('*')
-    .eq('id', website.agency_id)
-    .single();
-
-  if (!agency) {
-    return {
-      checkedCount: 0,
-      incidentsOpened: 0,
-      incidentsResolved: 0,
-      alertsSent: 0,
-      errors: ['Agency not found'],
-    };
-  }
-
-  const outcome = await processWebsite(website as Website, agency as Agency);
-  return {
-    checkedCount: 1,
-    incidentsOpened: outcome.incidentOpened ? 1 : 0,
-    incidentsResolved: outcome.incidentResolved ? 1 : 0,
-    alertsSent: outcome.alertSent ? 1 : 0,
-    errors: [],
-  };
-}
-
-export async function runDueWebsiteChecks(limit = 25): Promise<WorkerRunSummary> {
-  const admin = createAdminSupabaseClient();
+  const started = Date.now();
   const summary: WorkerRunSummary = {
-    checkedCount: 0,
-    incidentsOpened: 0,
-    incidentsResolved: 0,
-    alertsSent: 0,
-    errors: [],
+    checkedCount: 0, incidentsOpened: 0, incidentsResolved: 0, alertsSent: 0, errors: [],
   };
-
-  const { data: websites, error } = await admin
-    .from('websites')
-    .select('*')
-    .eq('is_paused', false)
-    .order('last_checked_at', { ascending: true, nullsFirst: true })
-    .limit(limit * 2);
-
-  if (error || !websites) {
-    summary.errors.push(error?.message || 'Failed to load websites');
-    return summary;
+  if (!target) {
+    await admin.from('monitor_health').upsert({
+      id: true, started_at: new Date(started).toISOString(),
+    }).throwOnError();
   }
 
-  const now = Date.now();
-  const due = (websites as Website[])
-    .filter((site) => {
-      if (!site.last_checked_at) return true;
-      const elapsedMs = now - new Date(site.last_checked_at).getTime();
-      return elapsedMs >= site.check_interval_minutes * 60_000;
-    })
-    .slice(0, limit);
-
-  if (due.length === 0) return summary;
-
-  const agencyIds = [...new Set(due.map((w) => w.agency_id))];
-  const { data: agencies } = await admin
-    .from('agencies')
-    .select('*')
-    .in('id', agencyIds);
-
-  const agencyMap = new Map<string, Agency>(
-    ((agencies ?? []) as Agency[]).map((a) => [a.id, a])
-  );
-
-  for (const site of due) {
-    const agency = agencyMap.get(site.agency_id);
-    if (!agency) continue;
-    try {
-      const outcome = await processWebsite(site, agency);
-      summary.checkedCount += 1;
-      if (outcome.incidentOpened) summary.incidentsOpened += 1;
-      if (outcome.incidentResolved) summary.incidentsResolved += 1;
-      if (outcome.alertSent) summary.alertsSent += 1;
-    } catch (err) {
-      summary.errors.push(
-        `Site ${site.id}: ${err instanceof Error ? err.message : 'Check failed'}`
-      );
+  // Claim only the checks that can start immediately. Lost leases are reclaimable.
+  let remaining = limit;
+  while (remaining > 0 && Date.now() - started < 34_000) {
+    const size = Math.min(12, remaining);
+    const { data, error } = await admin.rpc('claim_checks', { batch_size: size, target: target ?? null });
+    if (error || !data) {
+      summary.errors.push('Monitoring queue unavailable');
+      break;
     }
+    const jobs = data as Claim[];
+    remaining -= jobs.length;
+    await Promise.all(jobs.map(async job => {
+      try {
+        const result = await checkWebsite(job.address);
+        const { data: event, error } = await admin.rpc('finish_check', {
+          p_site: job.site_id, p_token: job.claim, result,
+        });
+        if (error || !event) throw new Error('Check not committed');
+        summary.checkedCount++;
+        if (event === 'downtime') summary.incidentsOpened++;
+        if (event === 'recovery') summary.incidentsResolved++;
+      } catch {
+        summary.errors.push('Check could not be committed');
+      }
+    }));
+    if (jobs.length < size) break;
   }
 
+  if (!target) {
+    await drainMail(admin, summary, started + 49_000);
+    const { data: overdue, error } = await admin.rpc('overdue_checks');
+    if (error || overdue == null) summary.errors.push('Backlog unavailable');
+    else if (overdue > 0) summary.errors.push('Overdue checks: ' + overdue);
+    const finished = new Date().toISOString();
+    await admin.from('monitor_health').update({
+      finished_at: finished, summary,
+      ...(summary.errors.length ? {} : { last_success: finished }),
+    }).eq('id', true).eq('started_at', new Date(started).toISOString()).throwOnError();
+  }
   return summary;
+}
+
+export function runSingleWebsiteCheck(websiteId: string) {
+  return run(1, websiteId);
+}
+
+export function runDueWebsiteChecks(limit = 240) {
+  return run(limit);
 }
