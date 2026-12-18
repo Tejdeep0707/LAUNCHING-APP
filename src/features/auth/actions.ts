@@ -1,5 +1,7 @@
 'use server';
 
+import { cookies } from 'next/headers';
+import { recoveryCookie, recoverySession } from '@/server/recovery';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
@@ -36,7 +38,7 @@ export type ActionState = {
 
 export async function loginAction(
   _prevState: ActionState,
-  formData: FormData
+  formData: FormData,
 ): Promise<ActionState> {
   if (!isSupabaseConfigured()) {
     return { error: 'Supabase is not configured. Copy .env.example to .env.local first.' };
@@ -58,12 +60,13 @@ export async function loginAction(
     return { error: error.message };
   }
 
-  redirect('/dashboard');
+  const { data: pending } = await supabase.rpc('pending_workspace_invites');
+  redirect(pending?.length ? '/workspaces' : '/dashboard');
 }
 
 export async function signupAction(
   _prevState: ActionState,
-  formData: FormData
+  formData: FormData,
 ): Promise<ActionState> {
   if (!isSupabaseConfigured()) {
     return { error: 'Supabase is not configured. Copy .env.example to .env.local first.' };
@@ -97,7 +100,8 @@ export async function signupAction(
   }
 
   if (data.session) {
-    redirect('/onboarding');
+    const { data: pending } = await supabase.rpc('pending_workspace_invites');
+    redirect(pending?.length ? '/workspaces' : '/onboarding');
   }
 
   return {
@@ -107,7 +111,7 @@ export async function signupAction(
 
 export async function forgotPasswordAction(
   _prevState: ActionState,
-  formData: FormData
+  formData: FormData,
 ): Promise<ActionState> {
   if (!isSupabaseConfigured()) {
     return { error: 'Supabase is not configured.' };
@@ -124,15 +128,15 @@ export async function forgotPasswordAction(
   const { appUrl } = getPublicEnv();
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-    redirectTo: `${appUrl}/auth/callback?next=/dashboard`,
+    redirectTo: `${appUrl}/auth/callback?next=/reset-password`,
   });
 
-  if (error) {
-    return { error: error.message };
+  if (error && error.status !== 400 && error.status !== 422) {
+    return { error: 'Could not request a reset. Please wait a few minutes and retry.' };
   }
 
   return {
-    success: 'If an account exists for that email, a password reset link has been sent.',
+    success: 'If the account exists, check its inbox. Open the latest link in this browser.',
   };
 }
 
@@ -146,7 +150,7 @@ export async function logoutAction() {
 
 export async function completeOnboardingAction(
   _prevState: ActionState,
-  formData: FormData
+  formData: FormData,
 ): Promise<ActionState> {
   if (!isSupabaseConfigured()) {
     return { error: 'Supabase is not configured.' };
@@ -176,50 +180,44 @@ export async function completeOnboardingAction(
   const baseSlug = slugify(parsed.data.agencyName);
   const uniqueSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
 
-  const { data: agency, error: agencyError } = await admin
-    .from('agencies')
-    .insert({
-      name: parsed.data.agencyName.trim(),
-      slug: uniqueSlug,
-      timezone: parsed.data.timezone,
-      notification_email: parsed.data.notificationEmail,
-    })
-    .select('id')
-    .single();
-
-  if (agencyError || !agency) {
-    return { error: agencyError?.message || 'Could not create agency workspace.' };
+  const { data, error } = await admin.rpc('create_sitecare_workspace', {
+    p_user: user.id,
+    p_email: user.email,
+    p_name: parsed.data.agencyName.trim(),
+    p_slug: uniqueSlug,
+    p_timezone: parsed.data.timezone,
+    p_notify: parsed.data.notificationEmail,
+    p_currency: parsed.data.currency,
+    p_full_name: user.user_metadata?.full_name ?? null,
+  });
+  if (error || !data) {
+    return { error: 'Workspace setup could not finish. Please retry or contact support.' };
   }
-
-  await admin.from('agency_members').insert({
-    agency_id: agency.id,
-    user_id: user.id,
-    role: 'owner',
-  });
-
-  await admin.from('profiles').upsert({
-    id: user.id,
-    email: user.email,
-    full_name: (user.user_metadata?.full_name as string | undefined) ?? null,
-    default_agency_id: agency.id,
-  });
-
-  await admin.from('subscriptions').insert({
-    agency_id: agency.id,
-    provider: 'local_dev',
-    plan: 'free',
-    status: 'active',
-    currency: parsed.data.currency,
-  });
-
-  await admin.from('audit_logs').insert({
-    agency_id: agency.id,
-    actor_user_id: user.id,
-    action: 'agency.created',
-    entity_type: 'agency',
-    entity_id: agency.id,
-    metadata: { currency: parsed.data.currency },
-  });
-
   redirect('/dashboard');
+}
+
+export async function updatePasswordAction(
+  _prev: ActionState,
+  form: FormData,
+): Promise<ActionState> {
+  const password = z.string().min(12).max(128).safeParse(form.get('password'));
+  if (!password.success) return { error: 'Use 12 to 128 characters.' };
+  if (password.data !== form.get('confirm')) return { error: 'Passwords do not match.' };
+  const db = await recoverySession();
+  if (!db) return { error: 'Your reset session expired. Request a new link.' };
+  const { error } = await db.auth.updateUser({ password: password.data });
+  if (error)
+    return {
+      error: 'Password could not be changed. Try a different password or request another link.',
+    };
+  (await cookies()).delete(recoveryCookie);
+  const result = await db.auth.signOut({ scope: 'global' });
+  if (result.error) await db.auth.signOut({ scope: 'local' });
+  redirect('/login?reset=done');
+}
+
+export async function signOutOthers() {
+  const db = await createServerSupabaseClient();
+  const { error } = await db.auth.signOut({ scope: 'others' });
+  redirect('/dashboard/settings?sessions=' + (error ? 'failed' : 'closed'));
 }

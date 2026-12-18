@@ -39,31 +39,17 @@ export async function requireTenantContext(): Promise<TenantContext> {
     .eq('id', user.id)
     .maybeSingle();
 
-  let agencyId = profile?.default_agency_id ?? null;
-
-  if (!agencyId) {
-    const { data: firstMembership } = await supabase
-      .from('agency_members')
-      .select('agency_id')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    agencyId = firstMembership?.agency_id ?? null;
-  }
-
-  if (!agencyId) {
-    redirect('/onboarding');
-  }
-
-  const [{ data: membership }, { data: agency }, { data: subscription }] = await Promise.all([
-    supabase
-      .from('agency_members')
-      .select('role')
-      .eq('agency_id', agencyId)
-      .eq('user_id', user.id)
-      .maybeSingle(),
+  const { data: memberships, error: membershipError } = await supabase
+    .from('agency_members')
+    .select('agency_id,role')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: true });
+  if (membershipError) throw new Error('Unable to load workspace access');
+  const membership =
+    memberships?.find((m) => m.agency_id === profile?.default_agency_id) ?? memberships?.[0];
+  if (!membership) redirect('/onboarding');
+  const agencyId = membership.agency_id;
+  const [{ data: agency }, { data: subscription }] = await Promise.all([
     supabase.from('agencies').select('*').eq('id', agencyId).maybeSingle(),
     supabase.from('subscriptions').select('*').eq('agency_id', agencyId).maybeSingle(),
   ]);
@@ -95,6 +81,7 @@ export async function requireTenantContext(): Promise<TenantContext> {
     agency: agency as Agency,
     role: membership.role as AgencyRole,
     subscription: fallbackSubscription,
-    planId: fallbackSubscription.status === 'canceled' ? 'free' : (fallbackSubscription.plan as PlanId),
+    planId:
+      fallbackSubscription.status === 'canceled' ? 'free' : (fallbackSubscription.plan as PlanId),
   };
 }

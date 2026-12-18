@@ -68,4 +68,24 @@ npm run build
 ## Deployment
 1. Deploy the Next.js app to Vercel (or any Node.js host).
 2. Set all required environment variables from `.env.example` (never expose `SUPABASE_SERVICE_ROLE_KEY`).
-3. Configure a 1-minute or 5-minute cron job (e.g., Vercel Cron or GitHub Actions) to call `POST /api/worker/run` with `WORKER_CRON_SECRET`.
+3. Apply migration 0006 and use a single minute-capable scheduler as described in MONITORING.md.
+
+## Monitoring storage
+
+See STORAGE.md for migration 0007, controlled activation, capacity and rollback.
+
+## Monthly client delivery
+
+See REPORTS.md for migration 0008, branding and optional client email schedules.
+
+## Workspace access
+
+See ACCESS.md for migration 0009, Supabase callback setup, invitations and account recovery.
+
+## Notification management
+
+See [alert operations](NOTIFICATIONS.md) for migration 0010, workspace preferences, delivery history and owner retries.
+
+## Production operations
+
+See [release checks and recovery](OPERATIONS.md) for Phase 8 and migration 0011.

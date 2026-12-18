@@ -2,8 +2,8 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isSupabaseConfigured, getPublicEnv } from '@/lib/env';
 
-const PROTECTED_PREFIXES = ['/dashboard', '/onboarding'];
-const AUTH_ROUTES = ['/login', '/signup', '/forgot-password'];
+const PROTECTED_PREFIXES = ['/dashboard', '/onboarding', '/workspaces'];
+const AUTH_ROUTES = ['/login', '/signup'];
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({
@@ -12,7 +12,11 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  if (!isSupabaseConfigured()) {
+  if (
+    request.nextUrl.pathname.startsWith('/api/health/') ||
+    request.nextUrl.pathname.startsWith('/api/worker/') ||
+    !isSupabaseConfigured()
+  ) {
     return response;
   }
 
@@ -28,7 +32,7 @@ export async function proxy(request: NextRequest) {
           request,
         });
         cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
+          response.cookies.set(name, value, options),
         );
       },
     },
@@ -59,7 +63,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
 };

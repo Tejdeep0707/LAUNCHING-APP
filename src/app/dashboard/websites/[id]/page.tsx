@@ -1,6 +1,9 @@
+import { DeleteDialog } from '@/features/websites/delete-dialog';
+import { ResponseTimeChart } from '@/components/charts/response-time-chart';
+import { formatUptime } from '@/lib/utils';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pause, Play, RefreshCw } from 'lucide-react';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { requireTenantContext } from '@/server/tenant';
 import { calculateUptimePercentage } from '@/server/monitoring/incident-engine';
@@ -16,11 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Incident, MonitoringCheck, Website } from '@/types/database';
 
-export default async function WebsiteDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function WebsiteDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const tenant = await requireTenantContext();
   const supabase = await createServerSupabaseClient();
@@ -93,13 +92,16 @@ export default async function WebsiteDetailPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <form action={assignWebsiteClientAction} className="flex items-center gap-1.5">
+          <form
+            action={assignWebsiteClientAction}
+            className="flex min-w-0 max-w-full items-center gap-1.5"
+          >
             <input type="hidden" name="websiteId" value={site.id} />
             <select
               name="clientId"
               defaultValue={site.client_id ?? ''}
               aria-label="Assign client"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
+              className="min-w-0 flex-1 h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700"
             >
               <option value="">No client assigned</option>
               {(clients ?? []).map((c) => (
@@ -131,20 +133,15 @@ export default async function WebsiteDetailPage({
               )}
             </Button>
           </form>
-          <form action={deleteSite}>
-            <Button type="submit" variant="destructive" size="sm">
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </Button>
-          </form>
+          <DeleteDialog name={site.name} action={deleteSite} />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Recent Uptime</CardDescription>
-            <CardTitle className="text-2xl">{uptime}%</CardTitle>
+            <CardTitle className="text-2xl">{formatUptime(uptime, checkList.length)}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-slate-500">Last {checkList.length} checks</p>
@@ -168,9 +165,7 @@ export default async function WebsiteDetailPage({
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>SSL Certificate</CardDescription>
-            <CardTitle className="text-2xl">
-              {sslDays !== null ? `${sslDays} days` : '—'}
-            </CardTitle>
+            <CardTitle className="text-2xl">{sslDays !== null ? `${sslDays} days` : '—'}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="truncate text-xs text-slate-500">
@@ -185,12 +180,31 @@ export default async function WebsiteDetailPage({
             <CardTitle className="text-2xl">{formatRelativeTime(site.last_checked_at)}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-slate-500">
-              Threshold: {site.failure_threshold} failures
-            </p>
+            <p className="text-xs text-slate-500">Threshold: {site.failure_threshold} failures</p>
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Response time</CardTitle>
+          <CardDescription>Latest check responses · UTC</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ResponseTimeChart
+            data={[...checkList].reverse().flatMap((check) =>
+              check.response_time_ms === null
+                ? []
+                : [
+                    {
+                      time: new Date(check.checked_at).toISOString().slice(11, 16),
+                      ms: check.response_time_ms,
+                    },
+                  ],
+            )}
+          />
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>

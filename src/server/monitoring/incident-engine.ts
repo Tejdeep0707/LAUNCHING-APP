@@ -63,8 +63,18 @@ export function shouldAlertSslExpiry(
 
 export function calculateUptimePercentage(
   checks: ReadonlyArray<{ status: 'up' | 'down' }>
-): number {
-  if (checks.length === 0) return 100;
+): number | null {
+  if (checks.length === 0) return null;
   const upCount = checks.filter((c) => c.status === 'up').length;
   return Number(((upCount / checks.length) * 100).toFixed(2));
+}
+
+export function isOverdue(site: {
+  is_paused: boolean;
+  last_checked_at: string | null;
+  created_at: string;
+  check_interval_minutes: number;
+}, now = Date.now()) {
+  const last = Date.parse(site.last_checked_at ?? site.created_at);
+  return !site.is_paused && now - last >= 2 * site.check_interval_minutes * 60_000;
 }

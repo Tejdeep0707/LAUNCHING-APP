@@ -1,6 +1,7 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useActionState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck } from 'lucide-react';
 import { loginAction, type ActionState } from '@/features/auth/actions';
@@ -8,20 +9,35 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
 
+function AccountNotice() {
+  const query = useSearchParams();
+  if (query.get('reset') === 'done')
+    return (
+      <p role="status" className="mb-4 text-sm text-emerald-700">
+        Password updated. Sign in with your new password.
+      </p>
+    );
+  if (query.get('error') === 'auth_callback_failed')
+    return (
+      <p role="alert" className="mb-4 text-sm text-rose-700">
+        The link has expired or could not be verified. Request a new one.
+      </p>
+    );
+  return null;
+}
+
 const initialState: ActionState = {};
 
 export default function LoginPage() {
   const [state, formAction, isPending] = useActionState(loginAction, initialState);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center px-4 py-12">
+    <div className="auth-screen min-h-screen flex flex-col justify-center px-4 py-12">
       <div className="mx-auto w-full max-w-md space-y-6">
-        <div className="flex items-center justify-center gap-2 text-slate-900">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">SiteCare</span>
-        </div>
+        <Link href="/" className="brand justify-center">
+          <ShieldCheck size={36} />
+          SiteCare
+        </Link>
 
         <Card>
           <CardHeader>
@@ -31,6 +47,9 @@ export default function LoginPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            <Suspense>
+              <AccountNotice />
+            </Suspense>
             <form action={formAction} className="space-y-4">
               {state.error && (
                 <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -50,7 +69,13 @@ export default function LoginPage() {
                     Forgot password?
                   </Link>
                 </div>
-                <Input id="password" name="password" type="password" required placeholder="••••••••" />
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                />
               </div>
 
               <Button type="submit" className="w-full" disabled={isPending}>

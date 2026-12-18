@@ -1,3 +1,6 @@
+import { embeddedLogo } from '@/server/reports/logo';
+import Image from 'next/image';
+import { formatUptime } from '@/lib/utils';
 import { Suspense } from 'react';
 import { notFound } from 'next/navigation';
 import { CheckCircle2, ShieldCheck } from 'lucide-react';
@@ -31,6 +34,7 @@ async function PublicReportContent({
   }
 
   const summary = report.summary_json as ReportSummary;
+  const logo = embeddedLogo(summary.agencyLogoUrl);
 
   return (
     <div className="min-h-screen bg-slate-50 py-10 px-4">
@@ -39,7 +43,7 @@ async function PublicReportContent({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="flex items-center gap-2 text-indigo-700 font-semibold text-sm">
-                <ShieldCheck className="h-4 w-4" />
+                {logo ? <Image unoptimized src={logo} alt="" width={104} height={44} className="h-11 w-auto max-w-28 object-contain"/> : <ShieldCheck className="h-4 w-4" />}
                 {summary.agencyName}
               </div>
               <h1 className="mt-1 text-2xl font-bold text-slate-900">{report.title}</h1>
@@ -56,7 +60,7 @@ async function PublicReportContent({
           <Card>
             <CardContent className="p-4">
               <p className="text-xs text-slate-500">Uptime</p>
-              <p className="mt-1 text-2xl font-bold text-emerald-600">{summary.uptimePercentage}%</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-600">{formatUptime(summary.uptimePercentage, summary.totalChecks)}</p>
             </CardContent>
           </Card>
           <Card>

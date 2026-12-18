@@ -20,22 +20,20 @@ export function LandingPricing() {
           <button
             type="button"
             onClick={() => setBillingCycle('monthly')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              billingCycle === 'monthly'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${billingCycle === 'monthly'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Monthly
           </button>
           <button
             type="button"
             onClick={() => setBillingCycle('yearly')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              billingCycle === 'yearly'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${billingCycle === 'yearly'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             Yearly <span className="text-emerald-600 font-semibold">(2 months free)</span>
           </button>
@@ -45,22 +43,20 @@ export function LandingPricing() {
           <button
             type="button"
             onClick={() => setCurrency('INR')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              currency === 'INR'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${currency === 'INR'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             INR (₹)
           </button>
           <button
             type="button"
             onClick={() => setCurrency('USD')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              currency === 'USD'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${currency === 'USD'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             USD ($)
           </button>

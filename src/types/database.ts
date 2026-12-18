@@ -6,7 +6,7 @@ export type CurrencyCode = 'USD' | 'INR';
 export type PaymentProviderId = 'local_dev' | 'razorpay' | 'dodo' | 'lemon_squeezy' | 'stripe';
 export type IncidentStatus = 'open' | 'resolved';
 export type AlertType = 'downtime' | 'recovery' | 'ssl_expiry';
-export type AlertStatus = 'pending' | 'sent' | 'failed';
+export type AlertStatus = 'pending' | 'sent' | 'failed' | 'suppressed';
 export type TaskStatus = 'todo' | 'in_progress' | 'completed';
 
 export interface Agency {
@@ -18,6 +18,7 @@ export interface Agency {
   notification_email: string | null;
   alert_on_down: boolean;
   alert_on_recovery: boolean;
+  alert_on_ssl: boolean;
   alert_on_ssl_days: number;
   created_at: string;
   updated_at: string;
@@ -113,6 +114,9 @@ export interface Incident {
 }
 
 export interface Alert {
+  next_attempt: string | null;
+  last_attempt_at: string | null;
+  retry_requested_at: string | null;
   id: string;
   agency_id: string;
   website_id: string;

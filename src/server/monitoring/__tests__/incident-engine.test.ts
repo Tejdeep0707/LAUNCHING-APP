@@ -52,7 +52,7 @@ describe('Incident & monitoring engine', () => {
   });
 
   it('computes uptime percentage accurately', () => {
-    expect(calculateUptimePercentage([])).toBe(100);
+    expect(calculateUptimePercentage([])).toBe(null);
     expect(
       calculateUptimePercentage([
         { status: 'up' },
@@ -72,4 +72,14 @@ describe('Incident & monitoring engine', () => {
     expect(shouldAlertSslExpiry(in10Days, 14, now)).toBe(true);
     expect(shouldAlertSslExpiry(in30Days, 14, now)).toBe(false);
   });
+});
+
+import { isOverdue } from '@/server/monitoring/incident-engine';
+
+it('flags missed checks after two intervals and excludes paused sites', () => {
+  const site = { is_paused: false, created_at: '2026-01-01T00:00Z', last_checked_at: null, check_interval_minutes: 5 };
+  const now = Date.parse('2026-01-01T00:10Z');
+  expect(isOverdue(site, now)).toBe(true);
+  expect(isOverdue(site, now - 1)).toBe(false);
+  expect(isOverdue({ ...site, is_paused: true }, now)).toBe(false);
 });
