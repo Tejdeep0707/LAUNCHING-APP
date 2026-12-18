@@ -28,3 +28,7 @@ done
 - A stale list identifies missing successes beyond three minutes for run or fifteen minutes for storage and reports. Check scheduler invocation logs, function timeouts and queue backlog. For run, inspect monitor_health using restricted operator access. An incomplete run can have processed some records.
 - A heartbeat_error means work may already have completed. Reconcile job records before replay. The three heartbeat rows record the last successful scheduled HTTP calls. CLI jobs do not update them.
 - If regressions persist, restore the Phase 7 app and scheduler configuration together. Leave the additive table in place, suspend the new readiness alarm and verify the previous monitor_health and scheduler logs. Avoid restoring a whole database over new customer writes.
+
+## Preview deployments
+
+The root vercel.mjs excludes cron registrations when Vercel reports a preview build. Use the live endpoint for preview smoke checks. Worker readiness requires an active scheduler. Production retains the one-minute and five-minute schedules and requires a compatible plan. Confirm all three jobs in project settings before releasing.
